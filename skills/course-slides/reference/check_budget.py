@@ -10,7 +10,8 @@ Usage:
 Slides are separated by `---`. FLAG lines mark a single block (list, table, code block,
 paragraph) that breaks the budget by itself; splitting cannot fix it, so FLAGs never
 change the exit code. Front matter and aside slides (Demo, Knowledge Check) are not
-measured. A `# [2+2] Title` grid slide is measured cell by cell at GRID_WRAP.
+measured. A `# [a+b] Title` grid slide is measured cell by cell, each cell wrapping at its
+share of WRAP. `mermaid` and `video` blocks count as figures.
 """
 from collections import Counter
 from difflib import SequenceMatcher
@@ -27,7 +28,12 @@ MAX_FIGURES = 1
 MAX_FIGURE_TEXT = 3  # rendered lines of other content beside a figure on a full-width slide
 MIN_CONTINUATION = 3  # rendered lines a (cont.) slide needs to earn a slide
 WRAP = 90  # characters per rendered line on a full-width 16:9 slide
-GRID_WRAP = 45  # characters per rendered line in a [2+2] grid cell
+BOX_LINES = 2  # rendered lines a box adds (an estimate: tune against a rendered slide)
+
+# Labeled blockquotes that become boxes: label (lowercase, no trailing : or .) to box.
+# In a boxed callout the > is slide syntax, so coverage ignores it.
+CALLOUTS = {r"learning objectives?\b.*": "box-info", r"key insight": "box-info",
+            r"study tip": "box-success", r"note": "box", r"important": "box-important"}
 
 # Notes sections that never go on a slide, by heading text. The notes' first section
 # (before the first ---) contributes only its heading: the rest is metadata.
@@ -37,6 +43,11 @@ NOTES_ONLY = {"Required Readings", "Module Roadmap", "Hands-On Exercises",
 LIST = re.compile(r"\s*([-*+]|\d+\.)\s")
 GRID = re.compile(r"\[[^\]]*\]\s*")  # the layout prefix of a slide title, e.g. [2+2]
 ASIDE = re.compile(r":::\s*\S*aside")
+BOX = re.compile(r":{3,}\s*box")
+CALLOUT = re.compile(r">\s*\*\*(.+?)\*\*")
+MEDIA = re.compile(r"(```|~~~)\s*(mermaid|video)\b")  # fenced blocks that render as figures
+ALGORITHM = re.compile(r"(```|~~~)\s*algorithm\b")
+WRAPPER = re.compile(r"\\(begin|end)\{")  # algorithm lines that display nothing
 # what a split adds to a notes title: a label, (cont.) or Diagram, or (…, cont.) merged
 SUFFIX = re.compile(r"(: .+| \(cont\.\)| Diagram)+")
 MERGED = re.compile(r", cont\.\)( Diagram)?")
@@ -49,7 +60,9 @@ def line_kind(line):
     if s.startswith("#"):
         return "heading"
     if s.startswith(("```", "~~~")):
-        return "code"
+        if MEDIA.match(s):
+            return "figure"
+        return "algorithm" if ALGORITHM.match(s) else "code"
     if s.startswith("$$"):
         return "math"
     if s.startswith("|"):
@@ -101,6 +114,9 @@ def sections(text):
                 close()
             continue
         k = line_kind(line)
+        opens = line.strip().startswith(("```", "~~~"))
+        if opens:
+            close()  # a fence never merges into the block above it
         # indented text under a list item belongs to that item
         if block and block[0] == "list" and k == "paragraph" and line[:1].isspace():
             k = "list"
@@ -111,17 +127,23 @@ def sections(text):
             close()
             block = (k, no, [])
         block[2].append(line)
-        if k in ("code", "math") and len(block[2]) == 1:
-            one_line = k == "math" and len(line.strip()) > 2 and line.strip().endswith("$$")
-            fence = None if one_line else line.strip()[:3 if k == "code" else 2]
+        if opens:
+            fence = line.strip()[:3]
+        elif k == "math" and len(block[2]) == 1:
+            one_line = len(line.strip()) > 2 and line.strip().endswith("$$")
+            fence = None if one_line else "$$"
     close()
     yield section
 
 
 def measure(kind, lines, wrap=WRAP):
     """Return (rendered lines, bullets) for one block."""
-    if kind in ("heading", "caption", "figure", "group"):
+    if kind == "group":
+        return (BOX_LINES if BOX.match(lines[0].strip()) else 0), 0
+    if kind in ("heading", "caption", "figure"):
         return 0, 0
+    if kind == "algorithm":
+        return sum(not WRAPPER.match(l.strip()) for l in lines[1:-1] if l.strip()), 0
     if kind == "list":
         items = []  # each item with the text indented under it
         for l in lines:
@@ -159,6 +181,32 @@ def too_big(kind, lines, wrap=WRAP, alone=False):
     return None
 
 
+def cell_wraps(prefix):
+    """Characters per line of each cell: its share of its row in a [2+3/5] grid prefix."""
+    wraps = []
+    for row in prefix.strip(" []").split("/"):
+        spans = [int(n) for n in re.findall(r"\d+", row)]
+        wraps += [WRAP * n // sum(spans) for n in spans if sum(spans)]
+    return wraps or [WRAP // 2]
+
+
+def grid_cells(section):
+    """A grid slide's cells that hold content. Only the outermost fences separate cells,
+    so a box nested in a cell (fewer colons) stays inside it."""
+    def colons(block):
+        s = block[2][0].strip()
+        return len(s) - len(s.lstrip(":"))
+
+    depth = max((colons(b) for b in section if b[0] == "group"), default=0)
+    cells = [[]]
+    for block in section:
+        if block[0] == "group" and colons(block) == depth:
+            cells.append([])
+        else:
+            cells[-1].append(block)
+    return [c for c in cells if any(k not in ("heading", "group") for k, _, _ in c)]
+
+
 def aside(line, code):
     """True for the line that marks an aside slide: a ::: aside group or a question block."""
     return line.strip().startswith("```question") if code else bool(ASIDE.match(line.strip()))
@@ -177,21 +225,16 @@ def report(name, text):
         head = next((b[0].lstrip("# ").strip() for k, _, b in section if k == "heading"), "")
         grid = GRID.match(head)
         title = head[grid.end():] if grid else head
-        wrap = GRID_WRAP if grid else WRAP
-        cells = [[]]  # a grid slide's ::: groups are cells; a plain slide is one cell
-        for block in section:
-            if block[0] == "group":
-                cells.append([])
-            else:
-                cells[-1].append(block)
-        if not grid:
-            cells = [[b for c in cells for b in c]]
+        cells = grid_cells(section) if grid else [section]  # a plain slide is one cell
+        wraps = cell_wraps(grid[0]) if grid else [WRAP]
         figures = sum(k == "figure" for k, _, _ in section)
         found, flags = [], []
         if figures > MAX_FIGURES:
             found.append(f"figures {figures} > {MAX_FIGURES}")
-        for cell in cells:
-            content = [(k, no, b) for k, no, b in cell if k not in ("heading", "caption")]
+        for i, cell in enumerate(cells):
+            wrap = wraps[min(i, len(wraps) - 1)]
+            content = [(k, no, b) for k, no, b in cell
+                       if k not in ("heading", "caption", "group")]
             alone = len(content) == 1
             cell_flags = [(k, no, why) for k, no, b in content
                           for why in [too_big(k, b, wrap, alone)] if why]
@@ -222,8 +265,9 @@ def report(name, text):
 
 
 def plain_sections(text):
-    """Split text on --- into sections of (line_no, line, in_code) for non-blank lines."""
-    out, fence = [[]], None
+    """Split text on --- into sections of (line_no, line, in_code) for non-blank lines.
+    A mermaid or video block is one entry (in_code "media"): it moves only as a whole."""
+    out, fence, media = [[]], None, None
     for no, line in enumerate(text.splitlines(), 1):
         s, code = line.strip(), bool(fence)
         if fence:
@@ -231,12 +275,39 @@ def plain_sections(text):
                 fence = None
         elif s.startswith(("```", "~~~")):
             fence, code = s[:3], True
+            if MEDIA.match(s):
+                media = (no, [])
         elif s == "---":
             out.append([])
             continue
-        if s:
+        if media:
+            media[1].append(line.rstrip())
+            if not fence:
+                out[-1].append((media[0], "\n".join(media[1]), "media"))
+                media = None
+        elif s:
             out[-1].append((no, line.rstrip(), code))
     return out
+
+
+def callout(line):
+    """The box a quoted line opens, or None."""
+    m = CALLOUT.match(line)
+    label = m[1].strip(" :.").lower() if m else ""
+    return next((box for pattern, box in CALLOUTS.items() if re.fullmatch(pattern, label)), None)
+
+
+def unquote(section):
+    """Strip > from each listed callout: it runs to the end of its blockquote."""
+    boxed, last = False, 0
+    for no, l, c in section:
+        quote = not c and l.startswith(">")
+        boxed = quote and (bool(callout(l)) or (boxed and no == last + 1))
+        last = no
+        if boxed:
+            l = l[2:] if l.startswith("> ") else l[1:]  # keep nested-list indentation
+        if l:
+            yield no, l, c
 
 
 def normalize(line, code):
@@ -252,7 +323,7 @@ def notes_lines(name, text):
         heads = [normalize(l, c) for _, l, c in section if not c and l.startswith("#")]
         if heads and heads[0][2:] in NOTES_ONLY:
             continue
-        for no, l, c in section:
+        for no, l, c in unquote(section):
             if i == 0 and (c or not l.startswith("#")):
                 continue  # metadata under the overview title
             yield name, no, normalize(l, c)
@@ -274,7 +345,7 @@ def slides_lines(name, text):
 def coverage(notes, slides):
     """Notes body lines the slides file drops, rewords or moves, and lines it adds.
 
-    Only figure lines (image and caption) may move. A slide title made from a notes
+    Only figures (image, caption, mermaid or video block) may move. A slide title made from a notes
     heading (continuation, label or Diagram title) is not an added line.
     """
     old = [x for name, text in notes for x in notes_lines(name, text)]
@@ -433,6 +504,63 @@ def self_test():
     out = coverage([("n.md", notes)], ("s.md", good.replace(fig, "")))
     assert out == ["n.md:13: missing: ![Alt text.](images/fig01_x.svg)",
                    "n.md:15: missing: *Fig. 1.1 — Title*"], out
+    # mermaid and video blocks are figures; algorithm counts its displayed lines
+    def fenced(lang, *body):
+        return "```" + lang + "\n" + "".join(l + "\n" for l in body) + "```\n"
+
+    flow = fenced("mermaid", "graph TD", *[f"A{i} --> B{i}" for i in range(20)])
+    assert report("s.md", slides("# Flow Diagram\n\n" + flow)) == ([], 0)
+    out = report("s.md", slides("# Two\n\n" + flow + "\n" + fenced("video", "https://x")))
+    assert out == (["s.md:8: 'Two': figures 2 > 1"], 1), out
+    algo = lambda n: fenced("algorithm numbered", r"\begin{algorithm}", r"\begin{algorithmic}",
+                            *[r"\State x"] * (n - 1), r"\EndIf",
+                            r"\end{algorithmic}", r"\end{algorithm}")
+    assert report("s.md", slides("# Algo\n\n" + algo(16))) == ([], 0)
+    out = report("s.md", slides("# Algo\n\n" + algo(17)))
+    assert out == (["s.md:10: FLAG algorithm too big by itself: lines 17 > 16"], 0), out
+
+    # a box costs BOX_LINES
+    two = "**A**:\n\n" + para(7) + "\n\n" + para(7) + "\n"  # 15 lines
+    assert report("s.md", slides("# Plain\n\n" + two)) == ([], 0)
+    out = report("s.md", slides("# Boxed\n\n::: box-info\n" + two + ":::\n"))
+    assert out == (["s.md:8: 'Boxed': lines 17 > 16"], 1), out
+    out = report("s.md", slides("# Boxed\n\n::: box-info icon accent\n" + two + ":::\n"))
+    assert out == (["s.md:8: 'Boxed': lines 17 > 16"], 1), out  # modifiers do not change the cost
+
+    # each grid cell is measured by its share of the width
+    def grid(ratio, n):
+        return slides(f"# [{ratio}] G\n:::\n" + "x" * n + "\n\nEnd.\n:::\n:::\n\n" + fig)
+
+    assert report("s.md", grid("3+2", 54 * 15)) == ([], 0)
+    assert report("s.md", grid("2+2", 54 * 15))[1] == 1
+    assert report("s.md", grid("2+3", 36 * 16))[1] == 1
+    assert report("s.md", grid("1+1", 45 * 15)) == ([], 0)
+
+    # a box nested in a grid cell (outer fences have more colons) stays in that cell
+    half = para(4, 45) + "\n"
+    nested = ("# [2+2] N\n::::\n" + half + "\n::: box\n" + half + "\n" + half + ":::\n\n"
+              + half + "::::\n::::\n\n" + fig)
+    out = report("s.md", slides(nested))
+    assert out == (["s.md:8: 'N': lines 18 > 16"], 1), out
+
+    # coverage: listed callouts lose their > inside a box; other quotes keep it
+    quoted = ("# M\n\n---\n\n## T\n\n> **Study tip:** Draw it.\n>\n> Twice.\n> - a\n>   - b\n\n"
+              "> **Learning objectives 1-2.** Know.\n\n> **Design note:** Keep.\n")
+    boxed = slides("# T\n\n::: box-success\n**Study tip:** Draw it.\n\nTwice.\n- a\n  - b\n:::\n\n"
+                   "::: box-info icon accent\n**Learning objectives 1-2.** Know.\n:::\n\n"
+                   "> **Design note:** Keep.\n").replace("title: Module 1: Topic", "title: M")
+    assert coverage([("n.md", quoted)], ("s.md", boxed)) == []
+    out = coverage([("n.md", quoted)], ("s.md", boxed.replace("Twice.", "Once.")))
+    assert out == ["n.md:9: reworded: Twice. → Once."], out
+
+    # coverage: a mermaid block may move like a figure, but may not change
+    chart = fenced("mermaid", "graph TD", "A --> B")
+    src = "# M\n\n---\n\n## T\n\nOne.\n\n" + chart + "\nTwo.\n"
+    moved = slides("# T\n\nOne.\n\nTwo.\n", "# T Diagram\n\n" + chart).replace(
+        "title: Module 1: Topic", "title: M")
+    assert coverage([("n.md", src)], ("s.md", moved)) == []
+    out = coverage([("n.md", src)], ("s.md", moved.replace("A --> B", "B --> A")))
+    assert len(out) == 1 and out[0].startswith("n.md:9: missing: ```mermaid"), out
     print("self-test passed")
 
 
