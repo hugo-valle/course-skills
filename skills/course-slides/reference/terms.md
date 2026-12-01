@@ -18,7 +18,7 @@
 
 Front matter, divider slides, Demo slides and Knowledge Check slides are not measured.
 
-**Seam**: a place between two blocks where a section may be split: before a subheading (`###` or deeper), before a bold lead-in line, before a code block or table, or between paragraphs. Never right after a **lead-in**: a heading or a paragraph ending in `:`, which stays with the block it introduces.
+**Seam**: a place between two blocks where a section may be split: before a subheading (`###` or deeper), before a bold lead-in line, before a code block or table, between paragraphs, or between a code block, table or list and the paragraph after it. Never right after a **lead-in**: a heading or a paragraph ending in `:`, which stays with the block it introduces.
 
 **Continuation slide**: a slide created by a split. Titled `<Title>: <label>` when it starts at a subheading or bold label, otherwise `<Title> (cont.)`, or `(…, cont.)` when the title already ends in a parenthesis.
 
