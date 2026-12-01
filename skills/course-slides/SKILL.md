@@ -38,7 +38,7 @@ The budget values, the callout-to-box table and the notes-only list live at the 
 - **Notes-only sections are left out**, as listed in `terms.md`, along with the metadata lines under the overview's title. A section that is not notes-only but has no counterpart in the export is kept, and the plan asks about it.
 - **Splitting** a section the checker reports:
   - Break only between blocks: never inside a list, table, code block, math block, box or paragraph.
-  - Seams are before a subheading (`###` or deeper), before a bold lead-in line, before a code block or table, and between paragraphs. Take the **latest seam** that brings the first part within budget, then repeat on the rest.
+  - Seams are before a subheading (`###` or deeper), before a bold lead-in line, before a code block or table, between paragraphs, and between a code block, table or list and the paragraph after it. Take the **latest seam** that brings the first part within budget, then repeat on the rest.
   - **Lead-ins stay attached.** A seam never falls right after a heading or a paragraph ending in `:` (including a bold label such as `**Cycle 5 (…):**`).
   - No continuation slide under ~3 rendered lines: move the seam earlier, or leave the section as it is.
   - Continuation titles: `<Title>: <label>` when the part starts at a subheading or bold label (the label is the subheading text or the bold text, without a trailing `:`). Otherwise `<Title> (cont.)`, or `(…, cont.)` merged into a parenthesis the title ends with.
