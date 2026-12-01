@@ -35,7 +35,7 @@ A lecture's `#` title, alone on its slide.
 
 ## Grid slide with a figure
 
-`# [2+2] <Title>`. The first `:::` opens the text cell and the second closes it, the third opens the figure cell, and the slide's closing `---` ends it. The export uses `app://` image uploads; the slides file uses the module's `images/` SVGs with their alt text and caption.
+`# [a+b] <Title>`, where `a` and `b` are the relative widths of the two cells (`SKILL.md` picks the ratio). The first `:::` opens the text cell and the second closes it, the third opens the figure cell, and the slide's closing `---` ends it. The export uses `app://` image uploads; the slides file uses the module's `images/` SVGs with their alt text and caption.
 
 ```markdown
 # [2+2] An Everyday Analogy
@@ -61,6 +61,42 @@ Key observations:
 
 *Fig. 3.2 — Timing for five steps*
 ```
+
+## Callout box
+
+A listed blockquote (`CALLOUTS` in `check_budget.py`) inside a box fence, without its `>`. Every box carries `icon` (so its meaning does not rely on color alone) and `accent`. In the notes:
+
+```markdown
+> **Study tip:** Draw the diagram before reading on.
+```
+
+In the slides file:
+
+```markdown
+::: box-success icon accent
+**Study tip:** Draw the diagram before reading on.
+:::
+```
+
+Inside a grid cell, fences nest: the outer ones need more colons than the box. Use four colons for **all** the slide's cell fences, so the checker can tell cells from boxes:
+
+```markdown
+# [3+2] <Title>
+::::
+A short paragraph.
+
+::: box-info icon accent
+**Key insight:** …
+:::
+::::
+::::
+
+![Alt text.](images/fig01_x.svg)
+```
+
+## Diagrams, videos and algorithms
+
+Copied from the notes as they are: ```` ```mermaid ````, ```` ```video ```` and ```` ```algorithm ```` (or ```` ```algorithm numbered ````) fenced blocks. A `mermaid` or `video` block takes the place of the image line in a grid or Diagram slide.
 
 ## Continuation and Diagram slides
 
@@ -98,7 +134,7 @@ Code exercises (the extensions `COURSE.md` lists under "Slides") are titled `# C
 
 ## Knowledge Check slide
 
-A `left-aside` group, then a SlideKraft question block with its type, points and question ID. Copy it from the latest export unchanged.
+A `left-aside` group, then a SlideKraft question block with its type, points and question ID. Copy it unchanged from the question source (`SKILL.md`, "Knowledge Check slides").
 
 ````markdown
 ::: left-aside
