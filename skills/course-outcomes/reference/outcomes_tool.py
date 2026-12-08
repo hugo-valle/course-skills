@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Lint an outcomes file, diff its mastery thresholds, and write the Canvas outcomes CSV.
+"""Lint an outcomes map, diff its mastery thresholds, and write the Canvas outcomes CSV.
 
   outcomes_tool.py lint FILE
   outcomes_tool.py thresholds-diff FILE [--ref REF]
   outcomes_tool.py export FILE --module-text TEXT.json -o OUT.csv
   outcomes_tool.py --self-test
 
-The file format is in outcomes-file.md. Exit 0: clean. Exit 1: findings (printed, one per line).
+The file format is in outcomes-map.md. Exit 0: clean. Exit 1: findings (printed, one per line).
 Exit 2: the file cannot be read or parsed.
 """
 import csv
@@ -72,8 +72,12 @@ def effective_thresholds(s, settings):
     return {i: over.get(i, default) for i in ids(s["Course outcomes"]) + ids(s["Module outcomes"])}, over
 
 
+def guid(row, settings):
+    return row.get("Guid", "").strip() or f"{settings['Course code']}-{row['ID']}"
+
+
 def marks(row):
-    return [k for k, v in row.items() if k not in ("ID", "Title", "Supports") and v.strip()]
+    return [k for k, v in row.items() if k not in ("ID", "Title", "Supports", "Guid") and v.strip()]
 
 
 def lint(s, settings):
@@ -87,9 +91,15 @@ def lint(s, settings):
     for i in sorted({x for x in allids if allids.count(x) > 1}):
         out.append(f"{i}: ID used more than once")
     sup = {}
+    seen = {}
+    for r in s["ABET outcomes"] + s["Course outcomes"] + s["Module outcomes"]:
+        g = guid(r, settings)
+        if g in seen:
+            out.append(f"{r['ID']}: Canvas guid {g} already used by {seen[g]}")
+        seen[g] = r["ID"]
     for r in s["Course outcomes"]:
         sup[r["ID"]] = [x.strip() for x in r["Supports"].split(",") if x.strip()]
-        if not sup[r["ID"]]:
+        if abet and not sup[r["ID"]]:
             out.append(f"{r['ID']}: supports no ABET outcome")
         for a in sup[r["ID"]]:
             if a not in abet:
@@ -181,13 +191,13 @@ def export(s, settings, texts, path_out):
     group(root, f"{code} outcomes")
     eff, _ = effective_thresholds(s, settings)
     default = (settings["Mastery points"], settings["Calculation method"], settings["Calculation value"])
-    if settings["ABET outcomes in Canvas"].lower() != "yes":
+    if s["ABET outcomes"] and settings["ABET outcomes in Canvas"].lower() != "yes":
         group(f"{code}-ABET", "ABET outcomes", root)
         for r in s["ABET outcomes"]:
-            outcome(f"{code}-{r['ID']}", r["ID"], r["Title"], r["Description"], f"{code}-ABET", default)
+            outcome(guid(r, settings), r["ID"], r["Title"], r["Description"], f"{code}-ABET", default)
     group(f"{code}-CLO", "Course outcomes", root)
     for r in s["Course outcomes"]:
-        outcome(f"{code}-{r['ID']}", r["ID"], r["Title"], f"{r['Description']} Supports: {r['Supports']}.", f"{code}-CLO", eff[r["ID"]])
+        outcome(guid(r, settings), r["ID"], r["Title"], f"{r['Description']} Supports: {r['Supports']}." if r["Supports"] else r["Description"], f"{code}-CLO", eff[r["ID"]])
     made = set()
     for r in s["Module outcomes"]:
         mod = r["ID"].split("-")[0]
@@ -196,7 +206,7 @@ def export(s, settings, texts, path_out):
             group(f"{code}-{mod}", f"Module {mod.lstrip('Mm')}", root)
         if r["ID"] not in texts:
             raise Bad(f"{r['ID']}: no text in the module-text file")
-        outcome(f"{code}-{r['ID']}", r["ID"], r["Title"], f"{texts[r['ID']]} Supports: {r['Supports']}.", f"{code}-{mod}", eff[r["ID"]])
+        outcome(guid(r, settings), r["ID"], r["Title"], f"{texts[r['ID']]} Supports: {r['Supports']}.", f"{code}-{mod}", eff[r["ID"]])
     with open(path_out, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(header)
@@ -235,8 +245,8 @@ def self_test():
 ## Module outcomes
 | ID | Title | Supports | Quiz | Discussion | Programming |
 |---|---|---|---|---|---|
-| M01-O1 | Define | CLO1 | x | | |
-| M02-O1 | Implement | CLO2 | | | x |
+| M01-LO1 | Define | CLO1 | x | | |
+| M02-LO1 | Implement | CLO2 | | | x |
 ## Thresholds
 | Outcome | Mastery points | Method | Value | Reason |
 |---|---|---|---|---|
@@ -248,7 +258,7 @@ def self_test():
         assert lint(s, st) == [], lint(s, st)
         # export
         t = Path(d) / "t.json"
-        t.write_text(json.dumps({"M01-O1": "Define a term.", "M02-O1": "Implement a solution."}))
+        t.write_text(json.dumps({"M01-LO1": "Define a term.", "M02-LO1": "Implement a solution."}))
         out = Path(d) / "o.csv"
         n_rows = export(s, st, json.loads(t.read_text()), out)
         rows = list(csv.reader(open(out)))
@@ -257,7 +267,7 @@ def self_test():
         assert rows[0][12:] == [""] * 7
         by = {r[0]: r for r in rows[1:]}
         assert by["ABC101-CLO2"][9] == "ABC101-CLO" and by["ABC101-CLO2"][11:15] == ["4", "Exceeds", "3", "Mastery"]
-        assert by["ABC101-M02-O1"][9] == "ABC101-M02" and by["ABC101-M02"][2] == "Module 02"
+        assert by["ABC101-M02-LO1"][9] == "ABC101-M02" and by["ABC101-M02"][2] == "Module 02"
         assert by["ABC101-ABET1"][9] == "ABC101-ABET"
         assert n_rows == len(rows) - 1, "row count reported matches the file"
         assert list(csv.reader(open(out))) == rows
@@ -271,13 +281,32 @@ def self_test():
             raise AssertionError("missing module text must fail")
         except Bad:
             pass
+        # existing guids are kept, and duplicates are caught
+        mods = "## Module outcomes\n| ID | Title | Supports | Guid | Quiz | Discussion | Programming |\n|---|---|---|---|---|---|---|\n"
+        head, tail = doc.split("## Module outcomes")[0], "## Thresholds" + doc.split("## Thresholds")[1]
+        withg = head + mods + "| M01-LO1 | Define | CLO1 | o_mod1_define | x | | |\n| M02-LO1 | Implement | CLO2 | | | | x |\n" + tail
+        st3 = {r["Setting"]: r["Value"] for r in parse(withg)["Settings"]}
+        assert lint(parse(withg), st3) == [], lint(parse(withg), st3)
+        export(parse(withg), st3, json.loads(t.read_text()), out)
+        assert "o_mod1_define" in {r[0] for r in csv.reader(open(out))}
+        dup = head + mods + "| M01-LO1 | Define | CLO1 | g1 | x | | |\n| M02-LO1 | Implement | CLO2 | g1 | | | x |\n" + tail
+        assert any("already used" in x for x in lint(parse(dup), st3)), lint(parse(dup), st3)
+        # a course with no ABET mapping: no ABET checks, no ABET group
+        noabet = (doc.split("## ABET outcomes")[0] + "## ABET outcomes\n| ID | Title | Description |\n|---|---|---|\n"
+                  + "## Course outcomes\n| ID | Title | Description | Supports |\n|---|---|---|---|\n| CLO1 | Analyze | Analyze a problem. | |\n| CLO2 | Build | Build a solution. | |\n"
+                  + "## Module outcomes" + doc.split("## Module outcomes")[1])
+        s4 = parse(noabet)
+        st4 = {r["Setting"]: r["Value"] for r in s4["Settings"]}
+        assert s4["ABET outcomes"] == [] and lint(s4, st4) == [], lint(s4, st4)
+        export(s4, st4, json.loads(t.read_text()), out)
+        assert not any("ABET" in r[0] for r in csv.reader(open(out))), "no ABET group when there are no ABET outcomes"
         # lint findings
         bad = doc.replace("| CLO2 | Build | Build a solution. | ABET1, ABET2 |", "| CLO2 | Build | Build a solution. | ABET1 |")
-        bad = bad.replace("| M02-O1 | Implement | CLO2 | | | x |", "| M02-O1 | Implement | CLO9 | | | |")
+        bad = bad.replace("| M02-LO1 | Implement | CLO2 | | | x |", "| M02-LO1 | Implement | CLO9 | | | |")
         bad = bad.replace("| Mastery points | 3 |", "| Mastery points | 5 |")
         got = "\n".join(lint(*(lambda q: (parse(q), {r["Setting"]: r["Value"] for r in parse(q)["Settings"]}))(bad)))
-        for want in ("ABET2: no course outcome supports it", "M02-O1: supports unknown course outcome CLO9",
-                     "M02-O1: no planned artifact type", "CLO2: no module outcome supports it", "mastery points 5 is not in the rating scale"):
+        for want in ("ABET2: no course outcome supports it", "M02-LO1: supports unknown course outcome CLO9",
+                     "M02-LO1: no planned artifact type", "CLO2: no module outcome supports it", "mastery points 5 is not in the rating scale"):
             assert want in got, (want, got)
         # threshold diff
         p2 = Path(d) / "new.md"
