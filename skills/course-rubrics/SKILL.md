@@ -19,6 +19,7 @@ Reference files in `reference/` (relative to this skill): `rubric-format.md` (dr
 - **Detect the explanation, never assume it.** The lab requires one when `COURSE.md` "Lab delivery" says so for that lab (or sets a course default) and the lab's README or task text asks for a video or walkthrough. If the two disagree, report it and ask which is right. If `COURSE.md` has no `Explanation` field, ask.
 - **The explanation counts only on top of implemented work.** The Explained rating is "implemented and explained". A student who explains code that fails its tests lands on Some implementation at best.
 - **Shares are defaults, not constants.** 0 / 25 / 75 / 100 percent with an explanation, 0 / 25 / 100 without, unless `COURSE.md` sets `Shares`. A task whose points do not divide into whole or half points gets a warning from the tool; raise it with the instructor.
+- **Not every task has something to explain.** A mechanical check (formatting, lint) or a task with no points of its own gets `n/a` in the Explained column and keeps the three-rating ladder. A task with no points is left out of the rubric and named in the report.
 - **No explanation, no AI-resilience layer.** Build the three-rating ladder and say in the report that the rubric has no explanation tier. Never refuse.
 - **Every criterion traces to a CLO** (`lab-contract.md`, per-task rubric). A task with no CLO is a finding, not a guess.
 - **Rating descriptions are observable.** A grader can decide each one from the submission alone. A rating the skill cannot make observable is flagged for the instructor, not softened.
@@ -34,9 +35,14 @@ Generate the standard wording from `COURSE.md` and let the instructor edit it. T
 1. Read `COURSE.md`, the lab README and its task list, the test harness and any existing rubric. Show the tasks, their points and the CLO each traces to.
 2. Detect the explanation (Rules). State the result, and the ladder it gives.
 3. Draft the rubric file (`reference/rubric-format.md`) in the scratchpad. For each task write the Some implementation and Implemented descriptions from the task text and the tests: Implemented is "passes the test code" when a test exists, else a checklist of two or three observable items. Add the Explained description when the lab has an explanation.
-4. Run `rubric_tool.py lint` on the draft; fix every `error`, and raise each `warning`.
-5. Show the draft in chat as a table, with the point value at each rating for each task. Ask which parts to keep. Write only those: the lab README grading table on approval, and the CSV in step 6.
-6. Run `rubric_tool.py export <draft> -o <out.csv>` (default `<out.csv>` in the scratchpad). Report the path and the criteria count. Import in Canvas under Rubrics → Import.
+4. **Ask about the optional lines** (`reference/rubric-format.md`, "Extras"); never add them unasked:
+   - Git and GitHub workflow (default 10 points): at least one commit per task, each message saying what changed.
+   - Submission completeness and clarity (default 5 points): the deliverables are all submitted, with the video (when the lab has an explanation) and the GitHub repository address.
+
+   For each one wanted, ask for its points, and whether they add to the lab total or come out of the task points. Lab points is the sum of the tasks and the chosen extras. Write each Partly met and Met description from what the lab actually asks (for example, the number of tasks and where the student submits).
+5. Run `rubric_tool.py lint` on the draft; fix every `error`, and raise each `warning`.
+6. Show the draft in chat as a table, with the point value at each rating for each task. Ask which parts to keep. Write only those: the lab README grading table on approval, and the CSV in step 7.
+7. Run `rubric_tool.py export <draft> -o <out.csv>` (default `<out.csv>` in the scratchpad). Report the path and the criteria count. Import in Canvas under Rubrics → Import.
 
 ## review
 
@@ -44,7 +50,7 @@ For an existing lab rubric (README grading table or rubric file). Each finding c
 
 1. A task graded only on tests passing, in a lab that requires an explanation.
 2. A ladder whose points do not match the shares in `COURSE.md`, or do not rise with the rating.
-3. A criterion with no CLO.
+3. A task criterion with no CLO (extras trace to none).
 4. A rating description a grader cannot decide from the submission.
 5. Task points that do not sum to the lab total.
 

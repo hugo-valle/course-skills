@@ -18,6 +18,9 @@ from pathlib import Path
 DEFAULT_SHARES = {"video": [0, 25, 75, 100], "none": [0, 25, 100]}
 NAMES = {"video": ["Not implemented", "Some implementation", "Implemented", "Explained"],
          "none": ["Not implemented", "Some implementation", "Implemented"]}
+EXTRA_COLS = ["Item", "Points", "Partly met", "Met"]
+EXTRA_NAMES = ["Not met", "Partly met", "Met"]
+EXTRA_SHARES = [0, 50, 100]
 TASK_COLS = ["Task", "Points", "CLO", "Some implementation", "Implemented"]
 HEADER = ["Rubric Name", "Criteria Name", "Criteria Description", "Criteria Enable Range"]
 
@@ -87,8 +90,16 @@ def shares(settings):
     return out
 
 
+def task_mode(task, mode):
+    """A task whose Explained cell is n/a (nothing to explain) uses the no-explanation ladder."""
+    return "none" if mode == "video" and task.get("Explained", "").lower() == "n/a" else mode
+
+
 def ratings(task, mode, sh):
     """Return [(name, description, points)] highest first."""
+    mode = task_mode(task, mode)
+    if mode != "video" and len(sh) != len(NAMES["none"]):
+        sh = DEFAULT_SHARES["none"]
     p = num(task["Points"])
     descs = {"Not implemented": "Nothing submitted for this task, or nothing that attempts it.",
              "Some implementation": task["Some implementation"],
@@ -112,8 +123,25 @@ def lint(s, settings):
     cols = TASK_COLS + (["Explained"] if mode == "video" else [])
     total = 0.0
     seen = set()
+    for i, x in enumerate(s.get("Extras", []), 1):
+        who = x.get("Item") or f"extra {i}"
+        for c in EXTRA_COLS:
+            if not x.get(c):
+                out.append(f"error: {who}: empty '{c}'")
+        if x.get("Item") in seen:
+            out.append(f"error: {who}: duplicate name")
+        seen.add(x.get("Item"))
+        p = num(x.get("Points"))
+        if p is None or p <= 0:
+            out.append(f"error: {who}: Points must be a positive number")
+            continue
+        total += p
+        if abs(p * 0.5 - round(p * 0.5 * 2) / 2) > 1e-9:
+            out.append(f"warning: {who}: Partly met is {fmt(p / 2)} points; use a total that gives whole or half points")
     for i, t in enumerate(s["Tasks"], 1):
         who = t.get("Task") or f"row {i}"
+        tshares = sh if task_mode(t, mode) == mode else DEFAULT_SHARES["none"]
+        tnames = NAMES[task_mode(t, mode)]
         for c in cols:
             if not t.get(c):
                 out.append(f"error: {who}: empty '{c}'")
@@ -125,8 +153,8 @@ def lint(s, settings):
             out.append(f"error: {who}: Points must be a positive number")
             continue
         total += p
-        if len(sh) == len(NAMES[mode]):
-            for share, name in zip(sh, NAMES[mode]):
+        if len(tshares) == len(tnames):
+            for share, name in zip(tshares, tnames):
                 v = p * share / 100
                 if abs(v - round(v, 2)) > 1e-9 or abs(v * 2 - round(v * 2)) > 1e-9:
                     out.append(f"warning: {who}: {name} is {fmt(v)} points; use a task total that gives whole or half points")
@@ -160,7 +188,14 @@ def export(s, settings, path_out):
             for name, d, pts in ratings(t, mode, sh):
                 row += [name, d, fmt(pts)]
             w.writerow(row)
-    return len(s["Tasks"]), n
+        for x in s.get("Extras", []):
+            p = num(x["Points"])
+            row = [settings["Rubric name"], x["Item"], f"{x['Points']} points. Not tied to a CLO.", "false"]
+            for name, d, share in [("Met", x["Met"], 100), ("Partly met", x["Partly met"], 50),
+                                   ("Not met", "Nothing of this was submitted.", 0)]:
+                row += [name, d, fmt(round(p * share / 100, 2))]
+            w.writerow(row)
+    return len(s["Tasks"]) + len(s.get("Extras", [])), n
 
 
 def self_test():
@@ -197,6 +232,33 @@ def self_test():
     export(s, st, out)
     r = list(csv.reader(out.open()))
     assert len(r[1]) == 4 + 9 and [r[1][i] for i in (6, 9, 12)] == ["20", "5", "0"], r[1]
+    # a task with nothing to explain keeps the three-rating ladder
+    p.write_text(good.replace("Video explains g", "n/a"))
+    s, st = load(p)
+    assert lint(s, st) == [], lint(s, st)
+    export(s, st, out)
+    r = list(csv.reader(out.open()))
+    assert [r[2][i] for i in (4, 6, 9, 12)] == ["Implemented", "10", "2.5", "0"], r[2]
+    assert len(r[1]) == 16 and len(r[2]) == 13
+    # optional extra lines
+    ex = good.replace("| Lab points | 30 |", "| Lab points | 45 |") + """
+## Extras
+| Item | Points | Partly met | Met |
+|---|---|---|---|
+| Git workflow | 10 | Some commits | One commit per task |
+| Submission | 5 | Only one of video and repo link | Both |
+"""
+    p.write_text(ex)
+    s, st = load(p)
+    f = lint(s, st)
+    assert [x for x in f if x.startswith("error")] == [], f
+    export(s, st, out)
+    r = list(csv.reader(out.open()))
+    assert len(r) == 5 and [r[3][i] for i in (4, 6, 9, 12)] == ["Met", "10", "5", "0"], r[3]
+    assert r[4][12] == "0" and r[4][9] == "2.5"
+    p.write_text(ex.replace("| Lab points | 45 |", "| Lab points | 30 |"))
+    s, st = load(p)
+    assert any("sum to 45" in x for x in lint(s, st))
     # findings
     bad = good.replace("| Lab points | 30 |", "| Lab points | 40 |").replace("CLO2, CLO3", "x").replace("| 20 | CLO2 |", "| 7 | CLO2 |")
     p.write_text(bad)

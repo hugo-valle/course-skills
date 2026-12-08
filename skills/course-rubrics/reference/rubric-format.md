@@ -24,9 +24,18 @@ A pipe table, one row per lab task, every cell on one line:
 | CLO | `CLO3` or `CLO1, CLO2`. The outcome the task traces to (`lab-contract.md`) |
 | Some implementation | What the grader sees at the 25% rating: observable, no test pass yet |
 | Implemented | What the grader sees at the 75% rating: the test code passes, or a checklist of two or three observable items when the task has no test |
-| Explained | Only with `Explanation: video`. The top rating: implemented, and the video shows the student's own understanding |
+| Explained | Only with `Explanation: video`. The top rating: implemented, and the video shows the student's own understanding. `n/a` for a task with nothing to explain (a mechanical check such as formatting, or an enabling task): that task keeps the three-rating ladder |
 
 The rating `Not implemented` is fixed text and is not a column.
+
+## Extras (optional)
+
+A pipe table `| Item | Points | Partly met | Met |`, one row per optional line that is not a lab task. The ratings are `Met` (100%), `Partly met` (50%) and `Not met` (0%, fixed text). An extra traces to no CLO. Its points count toward Lab points. Two lines the skill offers:
+
+| Item | Default points | Met |
+|---|---|---|
+| Git and GitHub workflow | 10 | At least one commit per task, each message saying what changed, in the student's own repository |
+| Submission completeness and clarity | 5 | Every required deliverable is submitted and can be opened without signing in: the video (when the lab requires an explanation) and the GitHub repository address |
 
 ## Output
 
