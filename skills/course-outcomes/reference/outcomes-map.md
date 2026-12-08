@@ -24,7 +24,11 @@ The outcomes map is one Markdown file. `COURSE.md` ("Outcomes") gives its path (
 
 **Thresholds** (`Outcome`, `Mastery points`, `Method`, `Value`, `Reason`). Optional rows that override the Settings default for one outcome. A row changed since the last commit needs a `Reason`. An outcome with no row uses the default.
 
+**Group guids** (`Group`, `Guid`). Optional. Overrides the guid of an export group so groups a course has already imported keep theirs. `Group` is `ROOT`, `ABET`, `CLO` or a module code such as `M03`.
+
 ## Rules the tool checks (`lint`)
+
+`lint` labels each finding `error` (the CSV would be wrong: unknown references, duplicate IDs or guids, a mastery value outside the scale) or `gap` (a coverage hole the course should decide on). `export` stops on errors only and prints gaps as warnings, because a gap becomes an issue, not a blocked import.
 
 - Every ABET outcome is supported by at least one course outcome, and every course outcome supports at least one ABET outcome.
 - Every module outcome supports at least one existing course outcome and has at least one planned artifact type.

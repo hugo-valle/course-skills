@@ -44,7 +44,7 @@ Holds: the outcomes map path; the artifact types (default quiz, discussion, prog
 
 ## export
 
-1. Run `outcomes_tool.py lint`; stop on any finding.
+1. Run `outcomes_tool.py lint`; stop on any `error`. Report each `gap` and export anyway.
 2. Extract each module outcome sentence from the overview notes (pattern in "Outcomes") into `{"M05-LO2": "sentence"}` in the scratchpad, copying words exactly. Stop and ask when a note has no sentence for an ID.
 3. Run `outcomes_tool.py export <file> --module-text <json> -o <out.csv>`; the default `<out.csv>` goes in the scratchpad.
 4. Report the path, the row count and the group layout. Import in Canvas under Outcomes → Import; reimporting the same file updates outcomes in place. Rubrics are out of scope.

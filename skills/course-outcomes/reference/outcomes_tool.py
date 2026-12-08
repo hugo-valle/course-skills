@@ -76,6 +76,13 @@ def guid(row, settings):
     return row.get("Guid", "").strip() or f"{settings['Course code']}-{row['ID']}"
 
 
+GAPS = ("no course outcome supports it", "supports no ABET outcome", "no module outcome supports it", "no planned artifact type")
+
+
+def is_gap(msg):
+    return any(g in msg for g in GAPS)
+
+
 def marks(row):
     return [k for k, v in row.items() if k not in ("ID", "Title", "Supports", "Guid") and v.strip()]
 
@@ -187,26 +194,31 @@ def export(s, settings, texts, path_out):
         flat = [x for p, name in scale for x in (p, name)]
         rows.append(r[:11] + flat)
 
-    root = f"{code}-ROOT"
+    gg = {r["Group"]: r["Guid"] for r in s.get("Group guids", [])}
+
+    def gid(key):
+        return gg.get(key) or f"{code}-{key}"
+
+    root = gid("ROOT")
     group(root, f"{code} outcomes")
     eff, _ = effective_thresholds(s, settings)
     default = (settings["Mastery points"], settings["Calculation method"], settings["Calculation value"])
     if s["ABET outcomes"] and settings["ABET outcomes in Canvas"].lower() != "yes":
-        group(f"{code}-ABET", "ABET outcomes", root)
+        group(gid("ABET"), "ABET outcomes", root)
         for r in s["ABET outcomes"]:
-            outcome(guid(r, settings), r["ID"], r["Title"], r["Description"], f"{code}-ABET", default)
-    group(f"{code}-CLO", "Course outcomes", root)
+            outcome(guid(r, settings), r["ID"], r["Title"], r["Description"], gid("ABET"), default)
+    group(gid("CLO"), "Course outcomes", root)
     for r in s["Course outcomes"]:
-        outcome(guid(r, settings), r["ID"], r["Title"], f"{r['Description']} Supports: {r['Supports']}." if r["Supports"] else r["Description"], f"{code}-CLO", eff[r["ID"]])
+        outcome(guid(r, settings), r["ID"], r["Title"], f"{r['Description']} Supports: {r['Supports']}." if r["Supports"] else r["Description"], gid("CLO"), eff[r["ID"]])
     made = set()
     for r in s["Module outcomes"]:
         mod = r["ID"].split("-")[0]
         if mod not in made:
             made.add(mod)
-            group(f"{code}-{mod}", f"Module {mod.lstrip('Mm')}", root)
+            group(gid(mod), f"Module {mod.lstrip('Mm')}", root)
         if r["ID"] not in texts:
             raise Bad(f"{r['ID']}: no text in the module-text file")
-        outcome(guid(r, settings), r["ID"], r["Title"], f"{texts[r['ID']]} Supports: {r['Supports']}.", f"{code}-{mod}", eff[r["ID"]])
+        outcome(guid(r, settings), r["ID"], r["Title"], f"{texts[r['ID']]} Supports: {r['Supports']}.", gid(mod), eff[r["ID"]])
     with open(path_out, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(header)
@@ -300,6 +312,14 @@ def self_test():
         assert s4["ABET outcomes"] == [] and lint(s4, st4) == [], lint(s4, st4)
         export(s4, st4, json.loads(t.read_text()), out)
         assert not any("ABET" in r[0] for r in csv.reader(open(out))), "no ABET group when there are no ABET outcomes"
+        # existing group guids are kept
+        gmap = withg + "## Group guids\n| Group | Guid |\n|---|---|\n| M01 | g_mod1 |\n"
+        sg = parse(gmap)
+        export(sg, st3, json.loads(t.read_text()), out)
+        gr = {r[0]: r for r in csv.reader(open(out))}
+        assert gr["g_mod1"][1] == "group" and gr["o_mod1_define"][9] == "g_mod1" and gr["ABC101-M02-LO1"][9] == "ABC101-M02"
+        # gaps are reported but never block an export
+        assert is_gap("ABET2: no course outcome supports it") and not is_gap("CLO1: supports unknown ABET outcome ABET9")
         # lint findings
         bad = doc.replace("| CLO2 | Build | Build a solution. | ABET1, ABET2 |", "| CLO2 | Build | Build a solution. | ABET1 |")
         bad = bad.replace("| M02-LO1 | Implement | CLO2 | | | x |", "| M02-LO1 | Implement | CLO9 | | | |")
@@ -325,16 +345,19 @@ def main(argv):
         return self_test() or 0
     try:
         if argv[:1] == ["lint"] and len(argv) == 2:
-            found = lint(*load(argv[1]))
+            found = [("gap: " if is_gap(f) else "error: ") + f for f in lint(*load(argv[1]))]
         elif argv[:1] == ["thresholds-diff"] and len(argv) in (2, 4) and (len(argv) == 2 or argv[2] == "--ref"):
             found = diff_thresholds(argv[1], argv[3] if len(argv) == 4 else "HEAD")
         elif argv[:1] == ["export"] and len(argv) == 6 and argv[2] == "--module-text" and argv[4] == "-o":
             s, st = load(argv[1])
             found = lint(s, st)
-            if found:
-                print("\n".join(found))
-                print("export: fix these before importing", file=sys.stderr)
+            errors = [f for f in found if not is_gap(f)]
+            if errors:
+                print("\n".join(errors))
+                print("export: fix these errors before importing", file=sys.stderr)
                 return 1
+            for f in found:
+                print(f"gap (exported anyway): {f}", file=sys.stderr)
             n = export(s, st, json.loads(Path(argv[3]).read_text()), argv[5])
             print(f"wrote {n} rows to {argv[5]}")
             return 0
