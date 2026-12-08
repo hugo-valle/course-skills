@@ -36,7 +36,7 @@ Holds: the outcomes map path; the artifact types (default quiz, discussion, prog
 ## review
 
 1. **Structure.** Run `outcomes_tool.py lint <outcomes map>`; each line is a finding.
-2. **Wording.** Compare each CLO `Description` with the syllabus text, and each module outcome ID with the overview note's list and, if "Quizzes" names one, the quiz outcomes map. A difference is a finding. Check that the ABET entries match the program's list.
+2. **Wording.** Compare each CLO `Description` with the syllabus text, and each module outcome ID with the overview note's list and, if "Quizzes" names one, the module outcomes file (the per-module Canvas CSV). A difference is a finding. Check that the ABET entries match the program's list.
 3. **Evidence.** For every module outcome, find the graded items that cite it, per artifact type, using the citation patterns in "Outcomes". Build the table: outcome × artifact type, each cell `planned`, `found: <path:line>` , `planned, none found` or `found, not planned` (drift). A CLO is assessed when some graded item cites it or a module outcome supporting it. A CLO with none is an **outcome gap**. A module outcome with a planned type and no item is a gap; a quiz module outcome below the "Quizzes" coverage target is a finding. List graded items that cite no outcome as `unmapped`.
 4. **Thresholds.** Run `outcomes_tool.py thresholds-diff <file>` (baseline `HEAD`; `--ref` for another). Each change with a recorded reason is reported as intentional; each with `NO REASON RECORDED` is a finding, as is a threshold in the syllabus that differs from the file.
 5. **Report** in chat: the three-level mapping table, the evidence table, the findings ranked (gap, drift, wording, unmapped, threshold), each with `path:line`.
