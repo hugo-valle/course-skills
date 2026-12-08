@@ -40,6 +40,7 @@ Command names below are bare; installed as a plugin, each takes the `course-skil
 | `course-content` | Which content files are source vs generated and how to rebuild them, from `COURSE.md` ("Module layout") |
 | `course-quizzes` | text2qti quiz banks; file names, question types and coverage target come from `COURSE.md` ("Quizzes") |
 | `course-outcomes` | `/course-outcomes develop\|review\|export`: aligns ABET outcomes, course outcomes and module outcomes; maps module outcomes to quizzes, discussions and programming assignments; checks every course outcome is assessed and that mastery thresholds changed only on purpose (gaps become issues after approval); writes the Canvas outcomes import CSV. Reads `COURSE.md` "Outcomes". `reference/outcomes_tool.py --self-test` is its self-test |
+| `course-rubrics` | `/course-rubrics build\|review\|export`: builds lab rubrics that hold up when students use AI. A lab that requires a video or code explanation splits each task's points across not implemented, some implementation, implemented and explained (default 0/25/75/100%); a lab without one gets three ratings. Writes the Canvas rubric import CSV. Reads `COURSE.md` "Lab delivery" and "Lab stacks". `reference/rubric_tool.py --self-test` is its self-test |
 | `course-workflow` | Issue → branch → PR, commit-message lint, hooks and semester prep, using the scripts from `template/` |
 | `course-lab-walkthrough` | `/course-lab-walkthrough <template-repo>`: converts one GitHub Classroom lab template repo to an `exercise-toolkit` interactive walkthrough (tracking issue, one task per push), closes grading gaps and validates it live. Reads `COURSE.md` "Lab delivery". User-invoked only |
 | `course-lab-validation` | `/course-lab-validation <template-repo>`: checks a lab template from the student's side: audit, starter scores zero, staged solution commits, a wrong solution must fail, grading CI watched, only fixes back-ported. User-invoked only |
@@ -71,4 +72,5 @@ scripts/leak_check.sh        # skills/, agents/ and template/ (not its docs/agen
 (cd template && python3 scripts/test_rebuild_module.py)   # rebuild script self-check
 skills/course-review/reference/test_extract_sources.sh   # source extractor self-test
 python3 skills/course-outcomes/reference/outcomes_tool.py --self-test   # outcomes lint, threshold diff and Canvas CSV export
+python3 skills/course-rubrics/reference/rubric_tool.py --self-test   # rubric lint and Canvas rubric CSV export
 ```

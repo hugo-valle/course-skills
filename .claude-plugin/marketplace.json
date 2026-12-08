@@ -6,7 +6,7 @@
     {
       "name": "course-skills",
       "source": "./",
-      "description": "Course design, learning outcomes, lecture figures, slides, quizzes, lab walkthrough and validation, module review, and course repo workflow."
+      "description": "Course design, learning outcomes, lab rubrics, lecture figures, slides, quizzes, lab walkthrough and validation, module review, and course repo workflow."
     }
   ]
 }
