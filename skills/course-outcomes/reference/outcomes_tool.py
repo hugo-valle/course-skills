@@ -76,7 +76,7 @@ def guid(row, settings):
     return row.get("Guid", "").strip() or f"{settings['Course code']}-{row['ID']}"
 
 
-GAPS = ("no course outcome supports it", "supports no ABET outcome", "no module outcome supports it", "no planned artifact type")
+GAPS = ("no module outcome supports it", "no planned artifact type")
 
 
 def is_gap(msg):
@@ -106,14 +106,9 @@ def lint(s, settings):
         seen[g] = r["ID"]
     for r in s["Course outcomes"]:
         sup[r["ID"]] = [x.strip() for x in r["Supports"].split(",") if x.strip()]
-        if abet and not sup[r["ID"]]:
-            out.append(f"{r['ID']}: supports no ABET outcome")
         for a in sup[r["ID"]]:
             if a not in abet:
                 out.append(f"{r['ID']}: supports unknown ABET outcome {a}")
-    for a in abet:
-        if not any(a in v for v in sup.values()):
-            out.append(f"{a}: no course outcome supports it")
     covered = set()
     for r in s["Module outcomes"]:
         parents = [x.strip() for x in r["Supports"].split(",") if x.strip()]
@@ -203,9 +198,11 @@ def export(s, settings, texts, path_out):
     group(root, f"{code} outcomes")
     eff, _ = effective_thresholds(s, settings)
     default = (settings["Mastery points"], settings["Calculation method"], settings["Calculation value"])
-    if s["ABET outcomes"] and settings["ABET outcomes in Canvas"].lower() != "yes":
+    applicable = {a for r in s["Course outcomes"] for a in (x.strip() for x in r["Supports"].split(","))}
+    abet_rows = [r for r in s["ABET outcomes"] if r["ID"] in applicable]
+    if abet_rows and settings["ABET outcomes in Canvas"].lower() != "yes":
         group(gid("ABET"), "ABET outcomes", root)
-        for r in s["ABET outcomes"]:
+        for r in abet_rows:
             outcome(guid(r, settings), r["ID"], r["Title"], r["Description"], gid("ABET"), default)
     group(gid("CLO"), "Course outcomes", root)
     for r in s["Course outcomes"]:
@@ -249,6 +246,7 @@ def self_test():
 |---|---|---|
 | ABET1 | Solve | Solve problems. |
 | ABET2 | Design | Design solutions. |
+| ABET3 | Communicate | Communicate well. |
 ## Course outcomes
 | ID | Title | Description | Supports |
 |---|---|---|---|
@@ -281,6 +279,7 @@ def self_test():
         assert by["ABC101-CLO2"][9] == "ABC101-CLO" and by["ABC101-CLO2"][11:15] == ["4", "Exceeds", "3", "Mastery"]
         assert by["ABC101-M02-LO1"][9] == "ABC101-M02" and by["ABC101-M02"][2] == "Module 02"
         assert by["ABC101-ABET1"][9] == "ABC101-ABET"
+        assert "ABC101-ABET3" not in by, "an ABET outcome no course outcome supports is not exported"
         assert n_rows == len(rows) - 1, "row count reported matches the file"
         assert list(csv.reader(open(out))) == rows
         # abet already in canvas: no ABET group or outcomes
@@ -319,13 +318,14 @@ def self_test():
         gr = {r[0]: r for r in csv.reader(open(out))}
         assert gr["g_mod1"][1] == "group" and gr["o_mod1_define"][9] == "g_mod1" and gr["ABC101-M02-LO1"][9] == "ABC101-M02"
         # gaps are reported but never block an export
-        assert is_gap("ABET2: no course outcome supports it") and not is_gap("CLO1: supports unknown ABET outcome ABET9")
+        assert is_gap("CLO2: no module outcome supports it") and not is_gap("CLO1: supports unknown ABET outcome ABET9")
         # lint findings
         bad = doc.replace("| CLO2 | Build | Build a solution. | ABET1, ABET2 |", "| CLO2 | Build | Build a solution. | ABET1 |")
         bad = bad.replace("| M02-LO1 | Implement | CLO2 | | | x |", "| M02-LO1 | Implement | CLO9 | | | |")
         bad = bad.replace("| Mastery points | 3 |", "| Mastery points | 5 |")
         got = "\n".join(lint(*(lambda q: (parse(q), {r["Setting"]: r["Value"] for r in parse(q)["Settings"]}))(bad)))
-        for want in ("ABET2: no course outcome supports it", "M02-LO1: supports unknown course outcome CLO9",
+        assert "ABET3" not in got and "ABET2" not in got, "unsupported ABET outcomes are not findings"
+        for want in ("M02-LO1: supports unknown course outcome CLO9",
                      "M02-LO1: no planned artifact type", "CLO2: no module outcome supports it", "mastery points 5 is not in the rating scale"):
             assert want in got, (want, got)
         # threshold diff

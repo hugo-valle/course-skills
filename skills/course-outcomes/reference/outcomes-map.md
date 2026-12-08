@@ -16,7 +16,7 @@ The outcomes map is one Markdown file. `COURSE.md` ("Outcomes") gives its path (
 
 **Rating scale** (`Points`, `Name`). One row per level, highest points first, the same for every outcome. Canvas takes at most as many levels as you list here; four is typical.
 
-**ABET outcomes** (`ID`, `Title`, `Description`, optional `Guid`). The program's list, copied verbatim and never edited by this skill. IDs are the program's own, written without spaces (`ABET1`). A course that does not map to ABET leaves the table empty (header only); the ABET checks and the ABET export group are then skipped.
+**ABET outcomes** (`ID`, `Title`, `Description`, optional `Guid`). The program's list, copied verbatim and never edited by this skill. IDs are the program's own, written without spaces (`ABET1`). List the program's whole set. A course supports only some of them: an outcome no course outcome supports is not applicable to this course, never a finding, and is left out of the export. A course that does not map to ABET leaves the table empty (header only).
 
 **Course outcomes** (`ID`, `Title`, `Description`, `Supports`, optional `Guid`). IDs are `CLO1`, `CLO2`, … as the syllabus cites them. `Description` is the outcome sentence, word for word as in the syllabus. `Supports` is a comma-separated list of ABET IDs.
 
@@ -30,7 +30,7 @@ The outcomes map is one Markdown file. `COURSE.md` ("Outcomes") gives its path (
 
 `lint` labels each finding `error` (the CSV would be wrong: unknown references, duplicate IDs or guids, a mastery value outside the scale) or `gap` (a coverage hole the course should decide on). `export` stops on errors only and prints gaps as warnings, because a gap becomes an issue, not a blocked import.
 
-- Every ABET outcome is supported by at least one course outcome, and every course outcome supports at least one ABET outcome.
+- Every `Supports` entry names an existing ABET outcome. A course outcome may support none, and an ABET outcome may be supported by none.
 - Every module outcome supports at least one existing course outcome and has at least one planned artifact type.
 - A course outcome no module outcome supports is reported as needing a graded item of its own.
 - IDs are unique, and so are Canvas guids; mastery points are in the rating scale; the calculation value fits the method.
@@ -39,7 +39,7 @@ The outcomes map is one Markdown file. `COURSE.md` ("Outcomes") gives its path (
 
 `export` writes the Canvas outcomes import CSV (header as in `docs/canvas_templates/import_outcomes_template.csv` in the course-skills repo):
 
-- One root group `<code> outcomes`. Under it: a group `ABET outcomes` (only when "ABET outcomes in Canvas" is `no`), a group `Course outcomes`, and one group `Module <NN>` per module.
+- One root group `<code> outcomes`. Under it: a group `ABET outcomes` holding only the ABET outcomes some course outcome supports (only when "ABET outcomes in Canvas" is `no`), a group `Course outcomes`, and one group `Module <NN>` per module.
 - Canvas outcomes have one or more parent *groups*, and an outcome cannot be a parent. So the CLO → ABET mapping cannot be a Canvas hierarchy. It stays in this file, and each course outcome's description ends with `Supports: <ABET IDs>.`
 - `vendor_guid` is the row's `Guid` when it has one, so outcomes a course has already imported keep their guids and a reimport updates them. Otherwise it is `<code>-<ID>`. Group guids are `<code>-ROOT`, `<code>-ABET`, `<code>-CLO`, `<code>-M<NN>`. Existing guids are filled in once, from the course's current CSVs. Reimporting the same map updates outcomes in place.
 - A title is `<ID>: <Title>`; the display name is the bare title.
